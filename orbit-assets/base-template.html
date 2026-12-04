@@ -26,37 +26,54 @@
       try { gtag('event', name, p); } catch (e) {}
     };
 
-    // ── 彈窗（專案 / 隨筆）開啟與專案閱讀深度 ──
-    var modal = null;
+    // ── 彈窗（專案 / 隨筆）：開啟、閱讀深度（25/50/75/100）、停留時間 ──
+    var modal = null, DEPTHS = [25, 50, 75, 100];
     function checkDepth(allowShort) {
-      if (!modal || modal.kind !== 'project') return;
+      if (!modal) return;
       var overlay = document.getElementById('modal-overlay'), el = document.getElementById('modal-content');
       if (!overlay || !el || !overlay.classList.contains('open')) return;
       var room = el.scrollHeight - el.clientHeight, pct;
       if (room <= 8) pct = allowShort ? 100 : 0;   // 內容一屏看完：等圖片載入後視為已讀完
       else pct = Math.round((el.scrollTop + el.clientHeight) / el.scrollHeight * 100);
-      [50, 90].forEach(function (t) {
-        if (pct >= t && !modal.sent[t]) {
+      if (pct > modal.maxPct) modal.maxPct = pct;
+      DEPTHS.forEach(function (t) {
+        if (pct >= (t === 100 ? 98 : t) && !modal.sent[t]) {
           modal.sent[t] = 1;
-          track('project_read_depth', { project_id: modal.id, project_title: modal.title, percent: t });
+          if (modal.kind === 'project') track('project_read_depth', { project_id: modal.id, project_title: modal.title, percent: t });
+          else track('note_read_depth', { note_id: modal.id, note_title: modal.title, percent: t });
         }
       });
     }
+    // 停留時間只算分頁在前景的時間；單一彈窗最多記 30 分鐘
+    window.trackModalClose = function (reason) {
+      if (!modal) return;
+      var m = modal; modal = null;
+      if (m.timer) clearTimeout(m.timer);
+      var ms = m.active + (m.since ? Date.now() - m.since : 0);
+      var p = { seconds: Math.min(1800, Math.round(ms / 1000)), max_percent: m.maxPct, reason: reason };
+      if (reason === 'leave') p.transport_type = 'beacon';
+      if (m.kind === 'project') { p.project_id = m.id; p.project_title = m.title; track('project_close', p); }
+      else { p.note_id = m.id; p.note_title = m.title; track('note_close', p); }
+    };
     window.trackModalOpen = function (kind, id, title, viaRoute) {
       var src = viaRoute ? 'direct_link' : (window.__openSource || 'list');
       window.__openSource = null;
-      if (modal && modal.timer) clearTimeout(modal.timer);
-      modal = { kind: kind, id: id, title: title, sent: {}, timer: null };
-      if (kind === 'project') {
-        track('project_view', { project_id: id, project_title: title, source: src });
-        modal.timer = setTimeout(function () { checkDepth(true); }, 2500);
-      } else {
-        track('note_view', { note_id: id, note_title: title });
-      }
+      window.trackModalClose('switch');   // 還開著上一篇就直接換篇：先結算上一篇
+      modal = { kind: kind, id: id, title: title, sent: {}, timer: null, maxPct: 0,
+                active: 0, since: document.hidden ? 0 : Date.now() };
+      if (kind === 'project') track('project_view', { project_id: id, project_title: title, source: src });
+      else track('note_view', { note_id: id, note_title: title });
+      modal.timer = setTimeout(function () { checkDepth(true); }, 2500);
     };
     document.addEventListener('scroll', function (e) {
       if (e.target && e.target.id === 'modal-content') checkDepth(false);
     }, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', function () {
+      if (!modal) return;
+      if (document.hidden) { if (modal.since) { modal.active += Date.now() - modal.since; modal.since = 0; } }
+      else if (!modal.since) modal.since = Date.now();
+    });
+    window.addEventListener('pagehide', function () { window.trackModalClose('leave'); });
 
     // ── 聯絡點擊（事件委派，不依賴聯絡連結怎麼渲染；不送出 Email 位址本身）──
     document.addEventListener('click', function (e) {
@@ -2031,6 +2048,7 @@ window.addEventListener('resize', () => {
 function closeModal() {
   const overlay = document.getElementById('modal-overlay');
   const wasOpen = overlay.classList.contains('open');
+  if (wasOpen) { try { trackModalClose('close'); } catch (e) {} }
   overlay.classList.remove('open');
   if (wasOpen) clearModalRoute();
   document.body.style.overflow = '';
