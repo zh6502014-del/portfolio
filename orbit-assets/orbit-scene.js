@@ -368,7 +368,7 @@ function goTo(index, announce=true) {
 }
 function openProject(index=active) {
   hover=null;pendingPointer=lastPointer=null;returnHead();stage.classList.remove('is-hovering');invalidate();
-  if(projects[index] && typeof window.openModal === 'function') window.openModal(projects[index].id);
+  if(projects[index] && typeof window.openModal === 'function'){window.__openSource='orbit';window.openModal(projects[index].id);}
 }
 async function buildProjects(data) {
   if(!Array.isArray(data))return;
@@ -572,6 +572,7 @@ function render(now) {
   if(moving || reflectionsMoving || headReturn)frame=requestAnimationFrame(render);
 }
 async function init() {
+  const loadStart=performance.now();
   try {
     renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});
     renderer.setClearColor(0x000000,0);renderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -627,8 +628,9 @@ async function init() {
     occluders=[headPick,neckPick];occluders.forEach(o=>{o.userData.headOffset=o.position.clone().sub(bust.position);scene.add(o);o.updateMatrixWorld();});
     await buildProjects(window.orbitProjects ?? window.orbitFallback);
     section.classList.add('orbit-ready');invalidate();
+    window.track&&window.track('model_load',{ms:Math.round(performance.now()-loadStart),result:'ok'});
     measureAfter=performance.now()+1500;
-  } catch(error) { console.error('Orbit preview:',error);fail('作品展間暫時無法顯示，請使用下方作品列表。'); }
+  } catch(error) { console.error('Orbit preview:',error);window.track&&window.track('model_load',{ms:Math.round(performance.now()-loadStart),result:'fail'});fail('作品展間暫時無法顯示，請使用下方作品列表。'); }
 }
 window.addEventListener('orbit-projects',e=>{if(ring)buildProjects(e.detail);});
 WIDE_LAYOUT.addEventListener('change',()=>{

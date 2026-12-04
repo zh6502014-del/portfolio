@@ -4,6 +4,110 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>林艾奭 — UI/UX Designer</title>
+  <!-- Google Analytics 4：非同步、idle 後才載入 gtag.js，不影響首屏。
+       ?notrack=1 在這個瀏覽器永久停用追蹤（自己的流量）；?notrack=0 恢復；?ga_debug=1 啟用 DebugView。 -->
+  <script>
+  (function () {
+    var GA_ID = 'G-CPB9ZR5FQ0';
+    var q = location.search, optout = false;
+    try {
+      if (/[?&]notrack=1(&|$)/.test(q)) localStorage.setItem('ga_optout', '1');
+      if (/[?&]notrack=0(&|$)/.test(q)) localStorage.removeItem('ga_optout');
+      optout = localStorage.getItem('ga_optout') === '1';
+    } catch (e) {}
+    window['ga-disable-' + GA_ID] = optout;
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { dataLayer.push(arguments); };
+    function clip(v) { return typeof v === 'string' ? v.slice(0, 100) : v; }
+    window.track = function (name, params) {
+      if (optout) return;
+      var p = {};
+      for (var k in (params || {})) if (params[k] !== undefined && params[k] !== null) p[k] = clip(params[k]);
+      try { gtag('event', name, p); } catch (e) {}
+    };
+
+    // ── 彈窗（專案 / 隨筆）開啟與專案閱讀深度 ──
+    var modal = null;
+    function checkDepth(allowShort) {
+      if (!modal || modal.kind !== 'project') return;
+      var overlay = document.getElementById('modal-overlay'), el = document.getElementById('modal-content');
+      if (!overlay || !el || !overlay.classList.contains('open')) return;
+      var room = el.scrollHeight - el.clientHeight, pct;
+      if (room <= 8) pct = allowShort ? 100 : 0;   // 內容一屏看完：等圖片載入後視為已讀完
+      else pct = Math.round((el.scrollTop + el.clientHeight) / el.scrollHeight * 100);
+      [50, 90].forEach(function (t) {
+        if (pct >= t && !modal.sent[t]) {
+          modal.sent[t] = 1;
+          track('project_read_depth', { project_id: modal.id, project_title: modal.title, percent: t });
+        }
+      });
+    }
+    window.trackModalOpen = function (kind, id, title, viaRoute) {
+      var src = viaRoute ? 'direct_link' : (window.__openSource || 'list');
+      window.__openSource = null;
+      if (modal && modal.timer) clearTimeout(modal.timer);
+      modal = { kind: kind, id: id, title: title, sent: {}, timer: null };
+      if (kind === 'project') {
+        track('project_view', { project_id: id, project_title: title, source: src });
+        modal.timer = setTimeout(function () { checkDepth(true); }, 2500);
+      } else {
+        track('note_view', { note_id: id, note_title: title });
+      }
+    };
+    document.addEventListener('scroll', function (e) {
+      if (e.target && e.target.id === 'modal-content') checkDepth(false);
+    }, { capture: true, passive: true });
+
+    // ── 聯絡點擊（事件委派，不依賴聯絡連結怎麼渲染；不送出 Email 位址本身）──
+    document.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!a) return;
+      var href = a.getAttribute('href') || '', method = null;
+      if (/^mailto:/i.test(href)) method = 'email';
+      else if (/^tel:/i.test(href)) method = 'phone';
+      else if (/^https?:/i.test(href) && a.hostname !== location.hostname &&
+               a.closest('.hero-contacts, #footer-items, .footer-items, .contact-item')) {
+        var h = a.hostname.replace(/^www\./, '');
+        method = /linkedin\./.test(h) ? 'linkedin' : /behance\./.test(h) ? 'behance' :
+                 /github\./.test(h) ? 'github' : /instagram\./.test(h) ? 'instagram' : 'other_link';
+      }
+      if (!method) return;
+      track('contact_click', {
+        method: method,
+        location: a.closest('footer, #site-footer') ? 'footer' : (a.closest('.hero-contacts') ? 'hero' : 'other'),
+        link_domain: (method === 'email' || method === 'phone') ? undefined : a.hostname
+      });
+    }, true);
+
+    // ── JS 錯誤（每頁最多 5 筆、相同訊息只送一次）──
+    var errCount = 0, seen = {};
+    function reportErr(msg, src) {
+      msg = String(msg || '').slice(0, 100);
+      if (!msg || msg === 'Script error.' || errCount >= 5 || seen[msg]) return;
+      seen[msg] = 1; errCount++;
+      track('js_error', { message: msg, source: String(src || '').slice(0, 100) });
+    }
+    window.addEventListener('error', function (e) {
+      reportErr(e.message, String(e.filename || '').split('/').pop() + ':' + (e.lineno || 0));
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      var r = e.reason; reportErr(r && r.message ? r.message : r, 'promise');
+    });
+
+    if (optout) return;
+    var cfg = { allow_google_signals: false, allow_ad_personalization_signals: false };
+    if (/[?&]ga_debug=1(&|$)/.test(q)) cfg.debug_mode = true;
+    gtag('js', new Date());
+    gtag('config', GA_ID, cfg);
+    function load() {
+      var s = document.createElement('script');
+      s.async = true; s.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA_ID;
+      document.head.appendChild(s);
+    }
+    if ('requestIdleCallback' in window) requestIdleCallback(load, { timeout: 2000 });
+    else setTimeout(load, 1000);
+  })();
+  </script>
   <!-- 連線預熱：DNS / TLS 在實際請求前先握手完成，縮短字型、資料、3D 模型的首次往返延遲 -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1765,6 +1869,7 @@ function routeHash(kind, id) { return '#' + kind + '-' + id; }
 function setModalRoute(kind, id, title) {
   _openRoute = { kind, id };
   const plain = stripHtml(title || '');
+  try { trackModalOpen(kind, id, plain, _routing); } catch (e) {}
   if (plain) document.title = plain + ' — ' + BASE_TITLE;
   if (_routing) return;
   const h = routeHash(kind, id);
