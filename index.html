@@ -50,6 +50,7 @@
       if (!modal) return;
       var m = modal; modal = null;
       if (m.timer) clearTimeout(m.timer);
+      flushImages(m, reason);
       var ms = m.active + (m.since ? Date.now() - m.since : 0);
       var p = { seconds: Math.min(1800, Math.round(ms / 1000)), max_percent: m.maxPct, reason: reason };
       if (reason === 'leave') p.transport_type = 'beacon';
@@ -62,19 +63,105 @@
       window.trackModalClose('switch');   // 還開著上一篇就直接換篇：先結算上一篇
       modal = { kind: kind, id: id, title: title, sent: {}, timer: null, maxPct: 0,
                 active: 0, since: document.hidden ? 0 : Date.now() };
-      if (kind === 'project') track('project_view', { project_id: id, project_title: title, source: src });
+      if (kind === 'project') track('project_view', { project_id: id, project_title: title, open_via: src });
       else track('note_view', { note_id: id, note_title: title });
       modal.timer = setTimeout(function () { checkDepth(true); }, 2500);
+      trackImages(modal);
     };
     document.addEventListener('scroll', function (e) {
       if (e.target && e.target.id === 'modal-content') checkDepth(false);
     }, { capture: true, passive: true });
     document.addEventListener('visibilitychange', function () {
       if (!modal) return;
-      if (document.hidden) { if (modal.since) { modal.active += Date.now() - modal.since; modal.since = 0; } }
-      else if (!modal.since) modal.since = Date.now();
+      var now = Date.now();
+      if (document.hidden) { if (modal.since) { modal.active += now - modal.since; modal.since = 0; } }
+      else if (!modal.since) modal.since = now;
+      if (modal.imgs) modal.imgs.forEach(function (r) {
+        if (document.hidden) {
+          if (r.vSince) { r.vis += now - r.vSince; r.vSince = 0; }
+          if (r.hSince) { r.hov += now - r.hSince; r.hSince = 0; }
+        } else {
+          if (r.on && !r.vSince) r.vSince = now;
+          if (r.hovering && !r.hSince) r.hSince = now;
+        }
+      });
     });
     window.addEventListener('pagehide', function () { window.trackModalClose('leave'); });
+
+    // ── 專案圖片：點擊次數、在畫面中的時間（≥50% 可見）、滑鼠停留時間 ──
+    // 停留時間在關閉彈窗 / 換篇 / 離開頁面時才一次送出（只送累計 ≥1 秒的圖片，最多 20 張）
+    function imgName(src) {
+      try { return decodeURIComponent(String(src).split('#')[0].split('?')[0].split('/').pop()); } catch (e) { return ''; }
+    }
+    function setVis(r, on) {
+      if (on === r.on) return;
+      r.on = on;
+      if (on) { if (!document.hidden && !r.vSince) r.vSince = Date.now(); }
+      else if (r.vSince) { r.vis += Date.now() - r.vSince; r.vSince = 0; }
+    }
+    function trackImages(m) {
+      if (m.kind !== 'project') return;
+      m.imgs = new Map();
+      var root = document.getElementById('modal-content');
+      if (!root) return;
+      if ('IntersectionObserver' in window) {
+        m.io = new IntersectionObserver(function (entries) {
+          entries.forEach(function (en) {
+            var r = m.imgs.get(en.target);
+            if (r) setVis(r, en.isIntersecting && en.intersectionRatio >= 0.5);
+          });
+        }, { root: root, threshold: [0, 0.5, 1] });
+      }
+      m.scan = function () {
+        if (modal !== m) return;
+        Array.prototype.filter.call(root.querySelectorAll('img'), function (i) { return i.src; })
+          .forEach(function (img, i) {
+            if (m.imgs.has(img)) return;
+            m.imgs.set(img, { idx: i + 1, name: imgName(img.src), vis: 0, hov: 0, vSince: 0, hSince: 0, on: false, hovering: false });
+            if (m.io) m.io.observe(img);
+          });
+      };
+      m.scan();
+      m.scanTimer = setTimeout(m.scan, 1500);   // 晚載入的圖片
+    }
+    function flushImages(m, reason) {
+      if (m.scanTimer) clearTimeout(m.scanTimer);
+      if (m.io) m.io.disconnect();
+      if (!m.imgs) return;
+      var now = Date.now(), list = [];
+      m.imgs.forEach(function (r) {
+        if (r.vSince) { r.vis += now - r.vSince; r.vSince = 0; }
+        if (r.hSince) { r.hov += now - r.hSince; r.hSince = 0; }
+        if (r.vis >= 1000 || r.hov >= 1000) list.push(r);
+      });
+      list.sort(function (a, b) { return b.vis - a.vis; });
+      list.slice(0, 20).forEach(function (r) {
+        var p = { project_id: m.id, project_title: m.title, image_index: r.idx, image_name: r.name,
+                  visible_sec: Math.min(1800, Math.round(r.vis / 1000)), hover_sec: Math.min(1800, Math.round(r.hov / 1000)) };
+        if (reason === 'leave') p.transport_type = 'beacon';
+        track('image_dwell', p);
+      });
+    }
+    function imgRec(t) {
+      if (!modal || modal.kind !== 'project' || !modal.imgs || !t || t.tagName !== 'IMG') return null;
+      var r = modal.imgs.get(t);
+      if (!r && modal.scan) { modal.scan(); r = modal.imgs.get(t); }
+      return r || null;
+    }
+    document.addEventListener('click', function (e) {
+      var r = imgRec(e.target);
+      if (r) track('image_click', { project_id: modal.id, project_title: modal.title, image_index: r.idx, image_name: r.name });
+    }, true);
+    function noHover() { return window.matchMedia && matchMedia('(hover: none)').matches; }
+    document.addEventListener('mouseover', function (e) {
+      if (noHover()) return;
+      var r = imgRec(e.target);
+      if (r && !r.hovering) { r.hovering = true; if (!document.hidden) r.hSince = Date.now(); }
+    }, true);
+    document.addEventListener('mouseout', function (e) {
+      var r = imgRec(e.target);
+      if (r && r.hovering) { r.hovering = false; if (r.hSince) { r.hov += Date.now() - r.hSince; r.hSince = 0; } }
+    }, true);
 
     // ── 聯絡點擊（事件委派，不依賴聯絡連結怎麼渲染；不送出 Email 位址本身）──
     document.addEventListener('click', function (e) {
@@ -103,7 +190,7 @@
       msg = String(msg || '').slice(0, 100);
       if (!msg || msg === 'Script error.' || errCount >= 5 || seen[msg]) return;
       seen[msg] = 1; errCount++;
-      track('js_error', { message: msg, source: String(src || '').slice(0, 100) });
+      track('js_error', { message: msg, file: String(src || '').slice(0, 100) });
     }
     window.addEventListener('error', function (e) {
       reportErr(e.message, String(e.filename || '').split('/').pop() + ':' + (e.lineno || 0));
@@ -115,6 +202,21 @@
     if (optout) return;
     var cfg = { allow_google_signals: false, allow_ad_personalization_signals: false };
     if (/[?&]ga_debug=1(&|$)/.test(q)) cfg.debug_mode = true;
+    // 內建瀏覽器偵測：LINE / Facebook / Messenger / Instagram / 微信 等會在 UA 帶自己的名稱
+    function detectInApp() {
+      var ua = navigator.userAgent || '';
+      if (/\bLine\//i.test(ua)) return 'line';
+      if (/Instagram/i.test(ua)) return 'instagram';
+      if (/FB_IAB\/MESSENGER|MessengerForiOS|Orca-Android/i.test(ua)) return 'messenger';
+      if (/FBAN|FBAV|FB_IAB/i.test(ua)) return 'facebook';
+      if (/MicroMessenger/i.test(ua)) return 'wechat';
+      if (/LinkedInApp/i.test(ua)) return 'linkedin';
+      if (/Twitter for|TwitterAndroid/i.test(ua)) return 'twitter';
+      if (/KAKAOTALK/i.test(ua)) return 'kakaotalk';
+      if (/Snapchat/i.test(ua)) return 'snapchat';
+      return 'none';
+    }
+    cfg.in_app = detectInApp();
     gtag('js', new Date());
     gtag('config', GA_ID, cfg);
     function load() {
