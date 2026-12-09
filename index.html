@@ -114,10 +114,18 @@
       }
       m.scan = function () {
         if (modal !== m) return;
+        var heads = Array.prototype.filter.call(root.querySelectorAll('h1, h2, h3'), function (h) { return h.textContent.trim(); });
+        function sectionOf(img) {
+          var t = '';
+          for (var k = 0; k < heads.length; k++) {
+            if (heads[k].compareDocumentPosition(img) & 4) t = heads[k].textContent.trim(); else break;
+          }
+          return t.slice(0, 40);
+        }
         Array.prototype.filter.call(root.querySelectorAll('img'), function (i) { return i.src; })
           .forEach(function (img, i) {
             if (m.imgs.has(img)) return;
-            m.imgs.set(img, { idx: i + 1, name: imgName(img.src), vis: 0, hov: 0, vSince: 0, hSince: 0, on: false, hovering: false });
+            m.imgs.set(img, { idx: i + 1, name: imgName(img.src), section: sectionOf(img), vis: 0, hov: 0, vSince: 0, hSince: 0, on: false, hovering: false });
             if (m.io) m.io.observe(img);
           });
       };
@@ -136,7 +144,7 @@
       });
       list.sort(function (a, b) { return b.vis - a.vis; });
       list.slice(0, 20).forEach(function (r) {
-        var p = { project_id: m.id, project_title: m.title, image_index: r.idx, image_name: r.name,
+        var p = { project_id: m.id, project_title: m.title, image_index: r.idx, image_name: r.name, image_section: r.section,
                   visible_sec: Math.min(1800, Math.round(r.vis / 1000)), hover_sec: Math.min(1800, Math.round(r.hov / 1000)) };
         if (reason === 'leave') p.transport_type = 'beacon';
         track('image_dwell', p);
@@ -150,7 +158,7 @@
     }
     document.addEventListener('click', function (e) {
       var r = imgRec(e.target);
-      if (r) track('image_click', { project_id: modal.id, project_title: modal.title, image_index: r.idx, image_name: r.name });
+      if (r) track('image_click', { project_id: modal.id, project_title: modal.title, image_index: r.idx, image_name: r.name, image_section: r.section });
     }, true);
     function noHover() { return window.matchMedia && matchMedia('(hover: none)').matches; }
     document.addEventListener('mouseover', function (e) {
