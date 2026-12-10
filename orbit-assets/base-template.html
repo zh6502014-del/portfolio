@@ -76,6 +76,13 @@
       if (modal.kind === 'project') track('modal_fullscreen', { project_id: modal.id, project_title: modal.title, state: on ? 'on' : 'off' });
       else track('modal_fullscreen', { note_id: modal.id, note_title: modal.title, state: on ? 'on' : 'off' });
     };
+    window.trackTocClick = function (text, idx, lvl) {
+      if (!modal) return;
+      var p = { toc_text: text, toc_index: idx + 1, toc_level: lvl };
+      if (modal.kind === 'project') { p.project_id = modal.id; p.project_title = modal.title; }
+      else { p.note_id = modal.id; p.note_title = modal.title; }
+      track('toc_click', p);
+    };
     document.addEventListener('scroll', function (e) {
       if (e.target && e.target.id === 'modal-content') checkDepth(false);
     }, { capture: true, passive: true });
@@ -2146,6 +2153,7 @@ function buildModalToc() {
     a.href = '#' + h.id;
     a.addEventListener('click', (e) => {
       e.preventDefault();
+      try { if (window.trackTocClick) trackTocClick(a.textContent, i, lvl); } catch (err) {}
       const top = headTopInBody(h, body) - 20;
       body.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
     });
