@@ -28,7 +28,7 @@
     };
 
     // ── 彈窗（專案 / 隨筆）：開啟、閱讀深度（25/50/75/100）、停留時間 ──
-    var modal = null, DEPTHS = [25, 50, 75, 100];
+    var modal = null, DEPTHS = [25, 50, 75, 100], viewSeq = 0, lastProject = '(首頁)';
     function checkDepth(allowShort) {
       if (!modal) return;
       var overlay = document.getElementById('modal-overlay'), el = document.getElementById('modal-content');
@@ -63,10 +63,19 @@
       window.trackModalClose('switch');   // 還開著上一篇就直接換篇：先結算上一篇
       modal = { kind: kind, id: id, title: title, sent: {}, timer: null, maxPct: 0,
                 active: 0, since: document.hidden ? 0 : Date.now() };
-      if (kind === 'project') track('project_view', { project_id: id, project_title: title, open_via: src });
+      if (kind === 'project') {
+        viewSeq++;
+        track('project_view', { project_id: id, project_title: title, open_via: src, view_order: viewSeq, prev_project: lastProject });
+        lastProject = title;
+      }
       else track('note_view', { note_id: id, note_title: title });
       modal.timer = setTimeout(function () { checkDepth(true); }, 2500);
       trackImages(modal);
+    };
+    window.trackFullscreen = function (on) {
+      if (!modal) return;
+      if (modal.kind === 'project') track('modal_fullscreen', { project_id: modal.id, project_title: modal.title, state: on ? 'on' : 'off' });
+      else track('modal_fullscreen', { note_id: modal.id, note_title: modal.title, state: on ? 'on' : 'off' });
     };
     document.addEventListener('scroll', function (e) {
       if (e.target && e.target.id === 'modal-content') checkDepth(false);
@@ -191,6 +200,24 @@
         link_domain: (method === 'email' || method === 'phone') ? undefined : a.hostname
       });
     }, true);
+
+    // ── 首頁區塊：捲動到哪一區（每區塊只送一次，附出現順序）──
+    function trackSections() {
+      if (!window.IntersectionObserver) return;
+      var ids = ['hero', 'about', 'projects', 'notes', 'site-footer'], seenSec = {}, order = 0;
+      var io = new IntersectionObserver(function (es) {
+        es.forEach(function (en) {
+          var id = en.target.id;
+          if (!en.isIntersecting || seenSec[id]) return;
+          seenSec[id] = 1; order++;
+          track('section_view', { section_id: id === 'site-footer' ? 'footer' : id, section_order: order });
+          io.unobserve(en.target);
+        });
+      }, { threshold: 0.35 });
+      ids.forEach(function (id) { var el = document.getElementById(id); if (el) io.observe(el); });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', trackSections);
+    else trackSections();
 
     // ── JS 錯誤（每頁最多 5 筆、相同訊息只送一次）──
     var errCount = 0, seen = {};
@@ -2216,6 +2243,7 @@ function toggleModalFullscreen() {
   btn.innerHTML = on ? FS_ICON_RESTORE : FS_ICON_EXPAND;
   btn.setAttribute('aria-label', on ? '還原視窗' : '放大為滿版');
   btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  try { if (window.trackFullscreen) trackFullscreen(on); } catch (e) {}
   if (on) { buildModalToc(); }
   else { hideModalToc(); }
 }
